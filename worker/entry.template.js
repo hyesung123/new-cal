@@ -112,8 +112,7 @@ async function instagramCallback(request, env) {
   if (!code) return redirectToSite(request, "oauth_error", "token_exchange");
   let stage = "token_exchange";
   try {
-    const token = await graphGet("oauth/access_token", { client_id: env.META_APP_ID, client_secret: env.META_APP_SECRET, code });
-    if (!token.access_token) throw new Error("Meta에서 액세스 토큰을 받지 못했습니다.");
+    const token = await graphGet("oauth/access_token", { client_id: env.META_APP_ID, client_secret: env.META_APP_SECRET, redirect_uri: savedState.redirectUri || callbackUrl(request, env), code });    if (!token.access_token) throw new Error("Meta에서 액세스 토큰을 받지 못했습니다.");
     stage = "business_lookup";
     const profile = await graphGet("me", { fields: "client_business_id", access_token: token.access_token });
     stage = "account_lookup";
