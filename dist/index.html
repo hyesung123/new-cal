@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7fb">
+  <meta name="description" content="브랜드 이벤트와 할인 행사를 모아보는 캘린더">
+  <title>모아 — 브랜드 행사 캘린더</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand-lockup" href="#calendar" aria-label="모아 홈">
+        <span class="brand-mark"><span></span><span></span><span></span><span></span></span>
+        <span class="brand-word">moa<span>.</span></span>
+      </a>
+      <div class="workspace-label">WORKSPACE</div>
+      <nav class="main-nav" aria-label="주 메뉴">
+        <button class="nav-item active" data-view="calendar"><span class="nav-icon">▦</span><span>캘린더</span></button>
+        <button class="nav-item" data-view="brands"><span class="nav-icon">◎</span><span>추적 브랜드</span><span class="nav-count" id="brand-nav-count">0</span></button>
+        <button class="nav-item" data-view="review"><span class="nav-icon">◷</span><span>확인할 행사</span><span class="nav-count warm" id="review-nav-count">0</span></button>
+        <button class="nav-item" data-view="activity"><span class="nav-icon">↗</span><span>실행 이력</span></button>
+      </nav>
+      <div class="sidebar-bottom">
+        <section class="sidebar-check-status" id="sidebar-check-status" data-state="idle" aria-live="polite" aria-atomic="true">
+          <div class="sidebar-check-heading"><span class="sidebar-check-dot"></span><strong id="sidebar-check-title">오늘 확인 전</strong></div>
+          <p id="sidebar-check-detail">실제 확인이 시작되면 상태가 여기에 표시됩니다.</p>
+        </section>
+        <button class="nav-item settings-link" data-view="settings"><span class="nav-icon">⚙</span><span>설정</span></button>
+        <div class="profile-row"><div class="avatar">J</div><div><strong>내 워크스페이스</strong><small>나만 볼 수 있어요</small></div><span class="profile-more">···</span></div>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <button class="mobile-menu" id="mobile-menu" aria-label="메뉴 열기">☰</button>
+        <div class="breadcrumbs"><span>내 공간</span><b>/</b><strong id="breadcrumb-current">캘린더</strong></div>
+        <div class="topbar-actions">
+          <button class="icon-button" id="help-button" aria-label="안내">?</button>
+        </div>
+      </header>
+
+      <div class="page-content">
+        <section class="connection-notice" id="connection-notice">
+          <div class="notice-icon">✦</div>
+          <div class="notice-copy"><strong>브랜드의 공개 콘텐츠를 확인해요</strong><span id="next-check-text">공개 페이지에서 확인할 수 없는 스토리와 접근 제한은 실행 이력에 남깁니다.</span></div>
+          <button class="notice-action" id="notice-details">확인 범위 <span>↗</span></button>
+          <button class="notice-close" id="dismiss-notice" aria-label="안내 닫기">×</button>
+        </section>
+
+        <section class="view-panel active" id="view-calendar">
+          <div class="page-heading heading-row">
+            <div><div class="eyebrow">BRAND MOMENTS, ALL IN ONE PLACE</div><h1>행사 캘린더</h1><p>좋아하는 브랜드의 특별한 순간을 놓치지 않도록 모아둘게요.</p></div>
+            <div class="heading-actions"><button class="button button-soft" id="add-event-open"><span class="button-plus">＋</span> 행사 직접 추가</button><button class="button button-primary" id="add-brand-open"><span class="button-plus">＋</span> 브랜드 추가</button></div>
+          </div>
+          <div class="stats-row">
+            <article class="stat-card"><div class="stat-icon lilac">▦</div><div><span>선택한 달 행사</span><strong id="stat-month">0</strong></div><small class="stat-caption">캘린더에 등록됨</small></article>
+            <article class="stat-card"><div class="stat-icon mint">◎</div><div><span>추적 중인 브랜드</span><strong id="stat-brands">0</strong></div><small class="stat-caption">내가 승인한 계정</small></article>
+            <article class="stat-card"><div class="stat-icon peach">◷</div><div><span>확인이 필요한 행사</span><strong id="stat-review">0</strong></div><small class="stat-caption">확인 후 캘린더에 추가</small></article>
+          </div>
+          <div class="content-grid">
+            <section class="calendar-card">
+              <div class="calendar-toolbar"><div class="month-switch"><button class="month-arrow" id="prev-month" aria-label="이전 달">‹</button><h2 id="month-title">2026년 11월</h2><button class="month-arrow" id="next-month" aria-label="다음 달">›</button><button class="today-button" id="today-button">오늘</button></div><div class="view-switch"><button class="view-toggle selected" data-calendar-mode="month">월간</button><button class="view-toggle" data-calendar-mode="list">목록</button></div></div>
+              <div class="calendar-legend"><span><i class="legend-dot popup"></i>팝업스토어</span><span><i class="legend-dot event"></i>일반 행사</span><span><b class="legend-star">★</b>높은 할인</span></div>
+              <div class="calendar-weekdays"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div>
+              <div class="calendar-grid" id="calendar-grid"></div>
+              <div class="list-view hidden" id="calendar-list"></div>
+              <div class="calendar-footer"><span><i class="legend-dot popup"></i>팝업스토어는 진한 색으로 표시돼요</span><span><b class="legend-star">★</b> 할인 50% 이상</span></div>
+            </section>
+            <aside class="right-rail">
+              <section class="rail-card today-card"><div class="rail-card-heading"><div><span class="eyebrow">UP NEXT</span><h3>다가오는 행사</h3></div><button class="text-button" id="all-events-button">전체 보기</button></div><div id="upcoming-events" class="upcoming-list"></div></section>
+              <section class="rail-card pending-card"><div class="rail-card-heading"><div><span class="eyebrow">NEEDS YOUR EYES</span><h3>확인할 내용 <span class="small-count" id="pending-count">0</span></h3></div><button class="text-button" data-go-view="review">모두 보기</button></div><div id="pending-preview" class="pending-preview"></div></section>
+            </aside>
+          </div>
+        </section>
+
+        <section class="view-panel" id="view-brands">
+          <div class="page-heading heading-row"><div><div class="eyebrow">YOUR BRAND LIST</div><h1>추적 브랜드</h1><p>계정을 확인하고 추가하면 이곳에서 목록을 관리할 수 있어요.</p></div><button class="button button-primary" id="brands-add-open"><span class="button-plus">＋</span> 브랜드 추가</button></div>
+          <div class="brand-toolbar"><div class="search-field"><span>⌕</span><input id="brand-search" type="search" placeholder="브랜드 이름 검색"></div><span class="subtle-label" id="brand-total">0개 브랜드</span></div>
+          <div id="brand-list" class="brand-grid"></div>
+        </section>
+
+        <section class="view-panel" id="view-review">
+          <div class="page-heading"><div><div class="eyebrow">A QUICK CHECK FROM YOU</div><h1>확인이 필요한 행사</h1><p>정보가 불분명한 행사는 확인한 뒤 캘린더에 반영해요.</p></div></div>
+          <div class="review-intro"><span class="review-spark">✳</span><div><strong>확인 후 등록되는 행사</strong><span>날짜나 할인율이 명확하지 않은 정보는 승인하기 전까지 캘린더에 표시하지 않아요.</span></div><span class="review-total" id="review-total">0건</span></div>
+          <div id="review-list" class="review-list"></div>
+        </section>
+
+        <section class="view-panel" id="view-activity">
+          <div class="page-heading heading-row"><div><div class="eyebrow">EVERY CHECK, ACCOUNTED FOR</div><h1>실행 이력</h1><p>확인 결과와 놓쳤거나 접근할 수 없었던 정보도 이곳에 남아요.</p></div><button class="button button-soft" id="clear-activity">이력 지우기</button></div>
+          <div class="activity-summary"><div class="activity-summary-icon">↗</div><div><strong>모든 확인 과정을 투명하게 기록해요</strong><span>자동 확인이 실행되지 않은 경우에도 숨기지 않고 알려드립니다.</span></div><span class="activity-total" id="activity-total">0회 실행</span></div>
+          <div class="activity-list" id="activity-list"></div>
+        </section>
+
+        <section class="view-panel" id="view-settings">
+          <div class="page-heading"><div><div class="eyebrow">YOUR PREFERENCES</div><h1>설정</h1><p>확인 시간과 행사 표시 기준을 확인할 수 있어요.</p></div></div>
+          <div class="settings-layout">
+            <section class="settings-card"><div class="settings-title"><div class="settings-icon lilac-text">◎</div><div><h3>Instagram 계정 연결</h3><p>Meta Unified Login으로 내 프로 계정을 연결합니다.</p></div></div><div class="settings-status" id="instagram-connection-status"><i></i><div><strong>연결 상태 확인 중</strong><span>계정 비밀번호는 이 사이트에 입력하지 않습니다.</span></div></div><div id="instagram-connected-accounts"></div><div class="setting-row"><div><strong>Unified Login 리디렉션 주소</strong><small>Meta 로그인 구성의 Redirect URL에 등록</small></div><button class="button-small" id="copy-instagram-callback" type="button">주소 복사</button></div><div class="security-note"><span>ⓘ</span><p>매일 자동 확인용으로 Meta 구성에서 시스템 사용자 액세스 토큰(SUAT)과 만료 없음 옵션을 선택하세요. Meta 비즈니스 포트폴리오에서 Instagram 프로 계정을 이 앱에 공유해야 합니다. 앱 시크릿은 채팅에 보내지 말고 META_APP_SECRET 비밀 환경 변수로 설정하세요. 사이트에서 연결 해제해도 Meta 권한은 남으니 완전히 취소하려면 Business Settings의 Connected apps에서 앱을 제거하세요.</p></div><div class="modal-actions"><button class="button button-soft" id="instagram-disconnect" type="button" hidden>사이트 연결 해제</button><button class="button button-primary" id="instagram-connect" type="button" disabled>Meta 계정 연결</button></div></section>
+            <section class="settings-card"><div class="settings-title"><div class="settings-icon">◷</div><div><h3>에이전트 확인 일정</h3><p>한국 시간 기준 매일 오전 6시에 확인하도록 예약했어요.</p></div></div><div class="setting-row"><div><strong>매일 확인 시간</strong><small>한국 표준시 (Asia/Seoul)</small></div><div class="time-chips"><span>오전 6:00</span></div></div><div class="settings-status"><i></i><div><strong>공개 콘텐츠 확인 예약됨</strong><span>비공개 계정, 로그인 필요한 스토리, 접근 제한 콘텐츠는 확인할 수 없으며 실행 이력에 기록합니다.</span></div></div></section>
+            <section class="settings-card"><div class="settings-title"><div class="settings-icon lilac-text">★</div><div><h3>행사 표시 기준</h3><p>캘린더에서 빠르게 구분할 수 있도록 표시합니다.</p></div></div><div class="setting-row"><div><strong>높은 할인 표시</strong><small>별표로 강조할 할인율 기준</small></div><span class="setting-value">50% 이상</span></div><div class="setting-row"><div><strong>팝업스토어</strong><small>일반 행사와 구분되는 배경색</small></div><span class="setting-value"><i class="color-swatch dark-swatch"></i>진한 색</span></div><div class="setting-row"><div><strong>일반 행사</strong><small>캘린더 기본 표시</small></div><span class="setting-value"><i class="color-swatch light-swatch"></i>연한 색</span></div></section>
+            <section class="settings-card security-card"><div class="settings-title"><div class="settings-icon">⌑</div><div><h3>계정과 데이터</h3><p id="storage-description">저장 상태를 확인하고 있어요.</p></div></div><div class="security-note"><span>ⓘ</span><p id="storage-status">인스타그램 자동 확인은 별도의 계정 연결이 필요합니다. 계정 비밀번호를 이 사이트에 입력하지 마세요.</p></div><button class="text-button danger-text" id="reset-all">저장 데이터 초기화</button></section>
+          </div>
+        </section>
+
+        <footer class="page-footer"><span>moa. · 브랜드 행사를 모아보는 곳</span><span>정확하지 않은 정보는 확인 후 표시합니다.</span></footer>
+      </div>
+    </main>
+  </div>
+
+  <div class="modal-backdrop hidden" id="modal-backdrop">
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <button class="modal-close" id="modal-close" aria-label="닫기">×</button>
+      <div id="modal-content"></div>
+    </section>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="login-gate.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
