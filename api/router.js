@@ -32,7 +32,13 @@ export default async function handler(request, response) {
   const url = new URL(request.url || "/", `${protocol}://${host}`);
   const isCallback = url.pathname === "/api/instagram/callback" && method === "GET";
   const isPublicFeed = url.pathname === "/api/public-feed" && method === "GET";
-  const userId = isCallback || isPublicFeed ? "" : authenticatedUserId(request);
+  const isMcp = url.pathname === "/mcp";
+  const adminId = String(process.env.MOA_ADMIN_USER_ID || process.env.MOA_PUBLIC_FEED_USER_ID || "").trim();
+  const userId = isCallback || isPublicFeed
+    ? ""
+    : isMcp
+      ? (authenticatedUserId(request) || adminId)
+      : authenticatedUserId(request);
   if (!isCallback && !isPublicFeed && !userId) return jsonResponse(response, 401, { error: "로그인이 필요합니다." });
 
   try {
@@ -50,7 +56,8 @@ export default async function handler(request, response) {
       META_APP_SECRET: process.env.META_APP_SECRET,
       META_CONFIG_ID: process.env.META_CONFIG_ID,
       META_OAUTH_REDIRECT_URI: process.env.META_OAUTH_REDIRECT_URI,
-      MOA_PUBLIC_FEED_USER_ID: process.env.MOA_PUBLIC_FEED_USER_ID || process.env.MOA_ADMIN_USER_ID,
+      MOA_ADMIN_USER_ID: adminId,
+      MOA_PUBLIC_FEED_USER_ID: process.env.MOA_PUBLIC_FEED_USER_ID || adminId,
     };
     const result = await worker.fetch(webRequest, runtime);
     response.statusCode = result.status;
