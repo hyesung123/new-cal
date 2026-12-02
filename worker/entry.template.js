@@ -408,7 +408,20 @@ export default {
       }
       return new Response(null, { status: 405 });
     }
+    if (url.pathname === "/api/public-feed" && request.method === "GET") {
+      const publicUserId = String(env.MOA_PUBLIC_FEED_USER_ID || env.MOA_ADMIN_USER_ID || "").trim();
+      if (!publicUserId) return json({ error: "공개 피드 설정이 필요합니다." }, 503);
+      const data = await readData(env, publicUserId);
+      return json({
+        data: {
+          brands: data.brands || [],
+          events: (data.events || []).filter((item) => item.status !== "pending"),
+          runs: data.runs || [],
+        },
+      });
+    }
 
+    if (url.pathname.startsWith("/api/")) {
     if (url.pathname.startsWith("/api/")) {
       if (!userId) return json({ error: "인증이 필요합니다." }, 401);
       try {
