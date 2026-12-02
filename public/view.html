@@ -1,4 +1,4 @@
-const HTML = `<!doctype html>
+<!doctype html>
 <html lang="ko">
 <head>
   <meta charset="utf-8" />
@@ -67,6 +67,7 @@ const HTML = `<!doctype html>
     .updated {
       font-size: 12px;
       color: var(--muted);
+      font-weight: 600;
     }
     main {
       max-width: 820px;
@@ -190,6 +191,7 @@ const HTML = `<!doctype html>
       align-items: center;
       justify-content: space-between;
       margin-bottom: 12px;
+      gap: 8px;
     }
     .section-title {
       font-size: 15px;
@@ -282,8 +284,11 @@ const HTML = `<!doctype html>
 
     <section class="card">
       <div class="section-head">
-        <div class="section-title" id="listTitle">전체 다가오는 일정</div>
-        <button class="icon-btn" id="showAllBtn" style="display:none;">전체 보기</button>
+        <div class="section-title" id="listTitle">다가오는 확정 일정</div>
+        <div class="nav-btns">
+          <button class="icon-btn" id="toggleAllPeriodBtn">전체 기간 보기</button>
+          <button class="icon-btn" id="showAllBtn" style="display:none;">날짜 해제</button>
+        </div>
       </div>
       <div class="event-list" id="eventList"></div>
     </section>
@@ -295,13 +300,14 @@ const HTML = `<!doctype html>
       events: [],
       selectedBrand: "ALL",
       selectedDate: "",
+      showPast: false,
       viewYear: new Date().getFullYear(),
       viewMonth: new Date().getMonth(),
     };
 
     function todayKey() {
       const now = new Date();
-      return \`\${now.getFullYear()}-\${String(now.getMonth() + 1).padStart(2, "0")}-\${String(now.getDate()).padStart(2, "0")}\`;
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
     }
 
     function filteredEvents() {
@@ -312,9 +318,9 @@ const HTML = `<!doctype html>
       const root = document.getElementById("brandFilters");
       const names = ["ALL", ...new Set(state.brands.map(b => b.name).filter(Boolean))];
       root.innerHTML = names.map(name => {
-        const label = name === "ALL" ? "전체 브랜드" : name;
+        const label = name === "ALL" ? `전체 브랜드 (${state.brands.length})` : name;
         const active = state.selectedBrand === name ? "active" : "";
-        return \`<button class="chip \${active}" data-brand="\${name.replace(/"/g, "&quot;")}">\${label}</button>\`;
+        return `<button class="chip ${active}" data-brand="${name.replace(/"/g, "&quot;")}">${label}</button>`;
       }).join("");
       root.querySelectorAll(".chip").forEach(btn => {
         btn.onclick = () => {
@@ -328,7 +334,7 @@ const HTML = `<!doctype html>
 
     function renderCalendar() {
       const { viewYear: y, viewMonth: m } = state;
-      document.getElementById("calTitle").textContent = \`\${y}년 \${m + 1}월\`;
+      document.getElementById("calTitle").textContent = `${y}년 ${m + 1}월`;
       const firstDay = new Date(y, m, 1).getDay();
       const lastDate = new Date(y, m + 1, 0).getDate();
       const prevLast = new Date(y, m, 0).getDate();
@@ -342,14 +348,14 @@ const HTML = `<!doctype html>
       const today = todayKey();
       const cells = [];
       for (let i = firstDay - 1; i >= 0; i--) {
-        cells.push(\`<div class="day muted"><span class="day-num">\${prevLast - i}</span></div>\`);
+        cells.push(`<div class="day muted"><span class="day-num">${prevLast - i}</span></div>`);
       }
       for (let d = 1; d <= lastDate; d++) {
-        const key = \`\${y}-\${String(m + 1).padStart(2, "0")}-\${String(d).padStart(2, "0")}\`;
+        const key = `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
         const list = byDate.get(key) || [];
-        const dots = list.slice(0, 4).map(ev => \`<span class="dot \${ev.type === "popup" ? "popup" : ""}"></span>\`).join("");
+        const dots = list.slice(0, 4).map(ev => `<span class="dot ${ev.type === "popup" ? "popup" : ""}"></span>`).join("");
         const cls = ["day", key === today ? "today" : "", key === state.selectedDate ? "selected" : ""].filter(Boolean).join(" ");
-        cells.push(\`<div class="\${cls}" data-date="\${key}"><span class="day-num">\${d}</span><div class="dots">\${dots}</div></div>\`);
+        cells.push(`<div class="${cls}" data-date="${key}"><span class="day-num">${d}</span><div class="dots">${dots}</div></div>`);
       }
       const root = document.getElementById("calDays");
       root.innerHTML = cells.join("");
@@ -367,47 +373,54 @@ const HTML = `<!doctype html>
       const today = todayKey();
       const list = state.selectedDate
         ? all.filter(ev => ev.date === state.selectedDate)
-        : all.filter(ev => ev.date >= today);
+        : (state.showPast ? all : all.filter(ev => ev.date >= today));
 
       const titleEl = document.getElementById("listTitle");
       const resetBtn = document.getElementById("showAllBtn");
+      const periodBtn = document.getElementById("toggleAllPeriodBtn");
+
       if (state.selectedDate) {
-        titleEl.textContent = \`\${state.selectedDate} 일정 (\${list.length}건)\`;
+        titleEl.textContent = `${state.selectedDate} 일정 (${list.length}건)`;
         resetBtn.style.display = "inline-block";
+        periodBtn.style.display = "none";
       } else {
-        titleEl.textContent = \`다가오는 확정 일정 (\${list.length}건)\`;
+        titleEl.textContent = state.showPast
+          ? `전체 기간 일정 (${list.length}건)`
+          : `다가오는 확정 일정 (${list.length}건)`;
         resetBtn.style.display = "none";
+        periodBtn.style.display = "inline-block";
+        periodBtn.textContent = state.showPast ? "다가오는 일정만" : `전체 일정 (${all.length}건)`;
       }
 
       const root = document.getElementById("eventList");
       if (!list.length) {
-        root.innerHTML = \`<div class="empty">표시할 일정이 없습니다.</div>\`;
+        root.innerHTML = `<div class="empty">표시할 일정이 없습니다.${!state.showPast && all.length > 0 ? `<br><br><button class="icon-btn" onclick="document.getElementById('toggleAllPeriodBtn').click()">지난 일정 포함 전체 ${all.length}건 보기</button>` : ""}</div>`;
         return;
       }
 
       root.innerHTML = list.map(ev => {
         const isPopup = ev.type === "popup";
-        const typeTag = \`<span class="tag \${isPopup ? "popup" : "event"}">\${isPopup ? "팝업" : "이벤트"}</span>\`;
-        const disc = ev.discount > 0 ? \`<span class="tag discount">최대 \${ev.discount}%</span>\` : "";
-        const coupon = ev.couponDiscount > 0 ? \`<span class="tag discount">쿠폰 \${ev.couponDiscount}%</span>\` : "";
-        const timeText = ev.endTime ? \`\${ev.date} · ~\${ev.endTime} 마감\` : ev.date;
-        const linkText = ev.sourceUrl ? \`<span class="link-hint">원문 보기 →</span>\` : "";
+        const typeTag = `<span class="tag ${isPopup ? "popup" : "event"}">${isPopup ? "팝업" : "이벤트"}</span>`;
+        const disc = ev.discount > 0 ? `<span class="tag discount">최대 ${ev.discount}%</span>` : "";
+        const coupon = ev.couponDiscount > 0 ? `<span class="tag discount">쿠폰 ${ev.couponDiscount}%</span>` : "";
+        const timeText = ev.endTime ? `${ev.date} · ~${ev.endTime} 마감` : ev.date;
+        const linkText = ev.sourceUrl ? `<span class="link-hint">원문 보기 →</span>` : "";
         const tag = ev.sourceUrl ? "a" : "div";
-        const attrs = ev.sourceUrl ? \`href="\${ev.sourceUrl}" target="_blank" rel="noopener noreferrer"\` : "";
-        return \`
-          <\${tag} class="event-item" \${attrs}>
+        const attrs = ev.sourceUrl ? `href="${ev.sourceUrl}" target="_blank" rel="noopener noreferrer"` : "";
+        return `
+          <${tag} class="event-item" ${attrs}>
             <div class="event-meta">
-              \${typeTag}
-              <span class="brand-name">\${ev.brandName}</span>
-              \${disc}\${coupon}
+              ${typeTag}
+              <span class="brand-name">${ev.brandName}</span>
+              ${disc}${coupon}
             </div>
-            <div class="event-title">\${ev.title}</div>
+            <div class="event-title">${ev.title}</div>
             <div class="event-sub">
-              <span>\${timeText}</span>
-              \${linkText}
+              <span>${timeText}</span>
+              ${linkText}
             </div>
-          </\${tag}>
-        \`;
+          </${tag}>
+        `;
       }).join("");
     }
 
@@ -432,6 +445,10 @@ const HTML = `<!doctype html>
       renderCalendar();
       renderEvents();
     };
+    document.getElementById("toggleAllPeriodBtn").onclick = () => {
+      state.showPast = !state.showPast;
+      renderEvents();
+    };
 
     async function init() {
       try {
@@ -443,7 +460,7 @@ const HTML = `<!doctype html>
         const brandMap = new Map(brands.map(b => [String(b.id), b.name || "브랜드 미지정"]));
         state.brands = brands;
         state.events = (payload.events || [])
-          .filter(ev => ev.status !== "pending" && /^\\d{4}-\\d{2}-\\d{2}$/.test(String(ev.date || "")))
+          .filter(ev => ev.status !== "pending" && /^\d{4}-\d{2}-\d{2}$/.test(String(ev.date || "")))
           .map(ev => ({
             ...ev,
             brandName: ev.brandName || brandMap.get(String(ev.brandId || "")) || "브랜드 미지정",
@@ -452,25 +469,19 @@ const HTML = `<!doctype html>
         const stamp = payload.updatedAt || raw.updatedAt;
         if (stamp) {
           const d = new Date(stamp);
-          document.getElementById("updatedAt").textContent = \`\${d.getMonth() + 1}/\${d.getDate()} \${String(d.getHours()).padStart(2, "0")}:\${String(d.getMinutes()).padStart(2, "0")} 기준\`;
+          document.getElementById("updatedAt").textContent = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")} 기준`;
         } else {
-          document.getElementById("updatedAt").textContent = \`\${brands.length}개 브랜드\`;
+          document.getElementById("updatedAt").textContent = `${brands.length}개 브랜드`;
         }
         renderFilters();
         renderCalendar();
         renderEvents();
       } catch (err) {
         document.getElementById("updatedAt").textContent = "오류";
-        document.getElementById("eventList").innerHTML = \`<div class="empty">\${err.message}</div>\`;
+        document.getElementById("eventList").innerHTML = `<div class="empty">${err.message}</div>`;
       }
     }
     init();
   </script>
 </body>
-</html>`;
-
-export default function handler(req, res) {
-  res.setHeader("Content-Type", "text/html; charset=utf-8");
-  res.setHeader("Cache-Control", "no-store, max-age=0");
-  res.status(200).send(HTML);
-}
+</html>
