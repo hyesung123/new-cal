@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="moa 캘린더" />
@@ -435,13 +436,25 @@
     async function init() {
       try {
         const res = await fetch("/api/public-feed", { cache: "no-store" });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "불러오기 실패");
-        state.brands = data.brands || [];
-        state.events = data.events || [];
-        if (data.updatedAt) {
-          const d = new Date(data.updatedAt);
+        const raw = await res.json();
+        if (!res.ok) throw new Error(raw.error || "불러오기 실패");
+        const payload = raw.data || raw;
+        const brands = payload.brands || [];
+        const brandMap = new Map(brands.map(b => [String(b.id), b.name || "브랜드 미지정"]));
+        state.brands = brands;
+        state.events = (payload.events || [])
+          .filter(ev => ev.status !== "pending" && /^\d{4}-\d{2}-\d{2}$/.test(String(ev.date || "")))
+          .map(ev => ({
+            ...ev,
+            brandName: ev.brandName || brandMap.get(String(ev.brandId || "")) || "브랜드 미지정",
+            sourceUrl: ev.sourceUrl || ev.link || "",
+          }));
+        const stamp = payload.updatedAt || raw.updatedAt;
+        if (stamp) {
+          const d = new Date(stamp);
           document.getElementById("updatedAt").textContent = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")} 기준`;
+        } else {
+          document.getElementById("updatedAt").textContent = `${brands.length}개 브랜드`;
         }
         renderFilters();
         renderCalendar();
