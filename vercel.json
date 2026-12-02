@@ -2,6 +2,7 @@
   "rewrites": [
     { "source": "/view", "destination": "/api/view.js" },
     { "source": "/view.html", "destination": "/api/view.js" },
+    { "source": "/mcp", "destination": "/api/router.js" },
     { "source": "/api/session", "destination": "/api/session.js" },
     { "source": "/api/:path*", "destination": "/api/router.js" }
   ]
