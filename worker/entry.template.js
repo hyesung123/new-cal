@@ -394,18 +394,21 @@ async function mcp(request, env, userId) {
   return json({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } }, 404);
 }
 
-if (url.pathname === "/mcp") {
-  if (request.method === "GET") return new Response(null, { status: 405 });
-  if (request.method === "POST") {
-    const mcpUserId = userId || String(env.MOA_ADMIN_USER_ID || env.MOA_PUBLIC_FEED_USER_ID || "").trim();
-    if (!mcpUserId) return json({ error: "인증이 필요합니다." }, 401);
-    return mcp(request, env, mcpUserId);
-  }
-}
-    if (url.pathname === "/mcp" && request.method === "POST") {
-      if (!userId) return json({ error: "인증이 필요합니다." }, 401);
-      return mcp(request, env, userId);
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const userId = String(request.headers.get("oai-authenticated-user-id") || "").trim();
+
+    if (url.pathname === "/mcp") {
+      if (request.method === "GET") return new Response(null, { status: 405 });
+      if (request.method === "POST") {
+        const mcpUserId = userId || String(env.MOA_ADMIN_USER_ID || env.MOA_PUBLIC_FEED_USER_ID || "").trim();
+        if (!mcpUserId) return json({ error: "인증이 필요합니다." }, 401);
+        return mcp(request, env, mcpUserId);
+      }
+      return new Response(null, { status: 405 });
     }
+
     if (url.pathname.startsWith("/api/")) {
       if (!userId) return json({ error: "인증이 필요합니다." }, 401);
       try {
