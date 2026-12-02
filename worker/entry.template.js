@@ -394,16 +394,14 @@ async function mcp(request, env, userId) {
   return json({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } }, 404);
 }
 
-export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
-    const userId = actorId(request);
-    if (url.pathname === "/api/instagram/callback" && request.method === "GET") return await instagramCallback(request, env);
-    if (url.pathname === "/api/public-feed") {
-      if (request.method !== "GET") return json({ error: "GET 요청만 허용됩니다." }, 405);
-      try { return await publicFeed(env); }
-      catch (error) { return json({ error: error.message || "공개 피드를 불러오지 못했습니다." }, 500); }
-    }
+if (url.pathname === "/mcp") {
+  if (request.method === "GET") return new Response(null, { status: 405 });
+  if (request.method === "POST") {
+    const mcpUserId = userId || String(env.MOA_ADMIN_USER_ID || env.MOA_PUBLIC_FEED_USER_ID || "").trim();
+    if (!mcpUserId) return json({ error: "인증이 필요합니다." }, 401);
+    return mcp(request, env, mcpUserId);
+  }
+}
     if (url.pathname === "/mcp" && request.method === "POST") {
       if (!userId) return json({ error: "인증이 필요합니다." }, 401);
       return mcp(request, env, userId);
