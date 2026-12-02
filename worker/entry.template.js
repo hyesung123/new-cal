@@ -384,6 +384,7 @@ async function mcp(request, env, userId) {
   try { body = await request.json(); } catch { return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400); }
   const id = body.id ?? null;
   if (body.method === "server/discover") return json({ jsonrpc: "2.0", id, result: { supportedVersions: ["2026-07-28"], capabilities: { tools: {} } } });
+  if (body.method === "initialize") return json({ jsonrpc: "2.0", id, result: { protocolVersion: body.params?.protocolVersion || "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "moa", version: "1.0.0" } } });
   if (body.method === "tools/list") return json({ jsonrpc: "2.0", id, result: { tools } });
   if (body.method === "tools/call") {
     try { const result = await callTool(body.params?.name, body.params?.arguments || {}, env, userId); return json({ jsonrpc: "2.0", id, result }); }
