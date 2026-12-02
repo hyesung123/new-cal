@@ -422,7 +422,6 @@ export default {
     }
 
     if (url.pathname.startsWith("/api/")) {
-    if (url.pathname.startsWith("/api/")) {
       if (!userId) return json({ error: "인증이 필요합니다." }, 401);
       try {
         if (url.pathname === "/api/data" && request.method === "GET") return json({ data: await readData(env, userId) });
