@@ -186,6 +186,22 @@
       background: var(--event);
     }
     .dot.popup { background: var(--popup); }
+    .days { display: block; }
+    .calendar-week {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      grid-template-rows: minmax(max(54px, calc(38px + var(--lanes, 0) * 9px)), auto);
+    }
+    .calendar-week .day, .calendar-bar { grid-row: 1; }
+    .calendar-bar {
+      align-self: start;
+      margin: calc(35px + var(--lane, 0) * 9px) 3px 0;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--event);
+      pointer-events: none;
+    }
+    .calendar-bar.popup { background: var(--popup); }
     .section-head {
       display: flex;
       align-items: center;
@@ -338,27 +354,40 @@
       const firstDay = new Date(y, m, 1).getDay();
       const lastDate = new Date(y, m + 1, 0).getDate();
       const prevLast = new Date(y, m, 0).getDate();
-      const events = filteredEvents();
-      const byDate = new Map();
-      for (const ev of events) {
-        if (!byDate.has(ev.date)) byDate.set(ev.date, []);
-        byDate.get(ev.date).push(ev);
-      }
-
+      const events = filteredEvents().slice().sort((a,b) => a.date.localeCompare(b.date));
       const today = todayKey();
-      const cells = [];
-      for (let i = firstDay - 1; i >= 0; i--) {
-        cells.push(`<div class="day muted"><span class="day-num">${prevLast - i}</span></div>`);
-      }
-      for (let d = 1; d <= lastDate; d++) {
-        const key = `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-        const list = byDate.get(key) || [];
-        const dots = list.slice(0, 4).map(ev => `<span class="dot ${ev.type === "popup" ? "popup" : ""}"></span>`).join("");
-        const cls = ["day", key === today ? "today" : "", key === state.selectedDate ? "selected" : ""].filter(Boolean).join(" ");
-        cells.push(`<div class="${cls}" data-date="${key}"><span class="day-num">${d}</span><div class="dots">${dots}</div></div>`);
+      const keyFor = d => `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      const weeks = [];
+      for (let offset = -firstDay; offset < lastDate; offset += 7) {
+        const first = Math.max(1, offset + 1), last = Math.min(lastDate, offset + 7);
+        const cells = [];
+        const lanes = [];
+        const bars = [];
+        for (let column = 1; column <= 7; column++) {
+          const d = offset + column;
+          if (d < 1 || d > lastDate) {
+            const label = d < 1 ? prevLast + d : d - lastDate;
+            cells.push(`<div class="day muted" style="grid-column:${column}"><span class="day-num">${label}</span></div>`);
+            continue;
+          }
+          const key = keyFor(d);
+          const cls = ["day", key === today ? "today" : "", key === state.selectedDate ? "selected" : ""].filter(Boolean).join(" ");
+          cells.push(`<div class="${cls}" data-date="${key}" style="grid-column:${column}"><span class="day-num">${d}</span></div>`);
+        }
+        for (const ev of events) {
+          const end = ev.endDate || ev.date;
+          if (end < keyFor(first) || ev.date > keyFor(last)) continue;
+          const from = ev.date < keyFor(first) ? first : Number(ev.date.slice(-2));
+          const to = end > keyFor(last) ? last : Number(end.slice(-2));
+          let lane = lanes.findIndex(previousEnd => previousEnd < from);
+          if (lane < 0) lane = lanes.length;
+          lanes[lane] = to;
+          bars.push(`<span aria-hidden="true" class="calendar-bar ${ev.type === "popup" ? "popup" : ""}" style="grid-column:${from - offset}/${to - offset + 1};--lane:${lane}"></span>`);
+        }
+        weeks.push(`<div class="calendar-week" style="--lanes:${lanes.length}">${cells.join("")}${bars.join("")}</div>`);
       }
       const root = document.getElementById("calDays");
-      root.innerHTML = cells.join("");
+      root.innerHTML = weeks.join("");
       root.querySelectorAll(".day[data-date]").forEach(el => {
         el.onclick = () => {
           state.selectedDate = state.selectedDate === el.dataset.date ? "" : el.dataset.date;
@@ -372,8 +401,8 @@
       const all = filteredEvents().slice().sort((a, b) => a.date.localeCompare(b.date));
       const today = todayKey();
       const list = state.selectedDate
-        ? all.filter(ev => ev.date === state.selectedDate)
-        : (state.showPast ? all : all.filter(ev => ev.date >= today));
+        ? all.filter(ev => ev.date <= state.selectedDate && (ev.endDate || ev.date) >= state.selectedDate)
+        : (state.showPast ? all : all.filter(ev => (ev.endDate || ev.date) >= today));
 
       const titleEl = document.getElementById("listTitle");
       const resetBtn = document.getElementById("showAllBtn");
@@ -403,7 +432,8 @@
         const typeTag = `<span class="tag ${isPopup ? "popup" : "event"}">${isPopup ? "팝업" : "이벤트"}</span>`;
         const disc = ev.discount > 0 ? `<span class="tag discount">최대 ${ev.discount}%</span>` : "";
         const coupon = ev.couponDiscount > 0 ? `<span class="tag discount">쿠폰 ${ev.couponDiscount}%</span>` : "";
-        const timeText = ev.endTime ? `${ev.date} · ~${ev.endTime} 마감` : ev.date;
+        const period = ev.endDate && ev.endDate > ev.date ? `${ev.date} ~ ${ev.endDate}` : ev.date;
+        const timeText = ev.endTime ? `${period} · ~${ev.endTime} 마감` : period;
         const linkText = ev.sourceUrl ? `<span class="link-hint">원문 보기 →</span>` : "";
         const tag = ev.sourceUrl ? "a" : "div";
         const attrs = ev.sourceUrl ? `href="${ev.sourceUrl}" target="_blank" rel="noopener noreferrer"` : "";

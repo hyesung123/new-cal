@@ -19,6 +19,9 @@
   let toastTimer;
   let remoteReady = false;
   let remoteTimer;
+  let remoteSave = Promise.resolve(false);
+  const photosLoading = new Set();
+  const photoRetryAt = new Map();
 
   function loadState() {
     const empty = { brands: [], events: [], runs: [], dismissedNotice: false };
@@ -35,10 +38,25 @@
   }
   function queueRemoteSave() {
     clearTimeout(remoteTimer);
-    remoteTimer=setTimeout(async()=>{
-      try { const response=await fetch('/api/data',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(state),cache:'no-store'});if(!response.ok)throw new Error('저장 응답 오류');setStorageStatus(true); }
-      catch { setStorageStatus(false); }
-    },220);
+    remoteTimer=setTimeout(flushRemoteSave,220);
+  }
+  function flushRemoteSave() {
+    clearTimeout(remoteTimer);
+    remoteTimer = undefined;
+    remoteSave = remoteSave.then(async () => {
+      try {
+        const response = await fetch('/api/data', {
+          method:'PUT', headers:{'content-type':'application/json'}, body:JSON.stringify(state), cache:'no-store'
+        });
+        if (!response.ok) throw new Error('저장 응답 오류');
+        setStorageStatus(true);
+        return true;
+      } catch {
+        setStorageStatus(false);
+        return false;
+      }
+    });
+    return remoteSave;
   }
   function setStorageStatus(connected) {
     const desc=$('#storage-description'),status=$('#storage-status');if(!desc||!status)return;
@@ -83,7 +101,34 @@
   function brandName(brandId) { return state.brands.find(b => b.id === brandId)?.name || '알 수 없는 브랜드'; }
   function activeEvents() { return state.events.filter(event => event.status === 'confirmed'); }
   function pendingEvents() { return state.events.filter(event => event.status === 'pending'); }
-  function eventDateSort(a,b) { return (a.date || '9999-99-99').localeCompare(b.date || '9999-99-99'); }
+  function validDay(value) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return false;
+    const d = new Date(value + 'T00:00:00Z');
+    return Number.isFinite(+d) && d.toISOString().slice(0,10) === value;
+  }
+  function eventPeriod(event) {
+    if (!validDay(event.date)) return null;
+    if (validDay(event.endDate) && event.endDate >= event.date) return { start:event.date, end:event.endDate };
+    if (event.endDate === event.date) return { start:event.date, end:event.date };
+    const match = String(event.note || '').match(/(\d{4}-\d{2}-\d{2})(?:[ T]\d{2}:\d{2})?\s*(?:~|～|–|—|부터)\s*(\d{4}-\d{2}-\d{2})(?!\d)/);
+    if (match && validDay(match[1]) && validDay(match[2]) && match[1] <= match[2] && (event.date === match[1] || event.date === match[2])) {
+      return { start:match[1], end:match[2] };
+    }
+    return { start:event.date, end:event.date };
+  }
+  function eventDateSort(a,b) {
+    return (eventPeriod(a)?.start || '9999-99-99').localeCompare(eventPeriod(b)?.start || '9999-99-99');
+  }
+  function formatEventPeriod(event) {
+    const period = eventPeriod(event);
+    if (!period) return '날짜 미정';
+    return period.start === period.end ? fmtDate(period.start,{weekday:true}) : `${fmtDate(period.start)} ~ ${fmtDate(period.end)}`;
+  }
+  function overlapsMonth(event) {
+    const period = eventPeriod(event);
+    const year = shownMonth.getFullYear(), month = shownMonth.getMonth();
+    return period && period.start <= dateKey(new Date(year,month+1,0)) && period.end >= dateKey(new Date(year,month,1));
+  }
   function eventEndTime(event){if(/^([01]\d|2[0-3]):[0-5]\d$/.test(String(event.endTime||'')))return event.endTime;const match=String(event.note||'').match(/(오전|오후)\s*(\d{1,2})시\s*(?:까지|종료)/);if(!match)return '';let hour=Number(match[2])%12;if(match[1]==='오후')hour+=12;return `${String(hour).padStart(2,'0')}:00`;}
   function displayKoreanTime(value,suffix=''){const [hourText,minuteText]=String(value||'').split(':');if(!/^\d{1,2}$/.test(hourText||''))return '';const hour=Number(hourText),minute=Number(minuteText||0),period=hour<12?'오전':'오후',hour12=hour%12||12;return `${period} ${hour12}시${minute?` ${String(minute).padStart(2,'0')}분`:''}${suffix}`;}
 
@@ -119,8 +164,7 @@
     $('#stat-review').textContent = pending;
     $('#pending-count').textContent = pending;
     $('#review-total').textContent = `${pending}건`;
-    const monthPrefix = `${shownMonth.getFullYear()}-${String(shownMonth.getMonth()+1).padStart(2,'0')}`;
-    $('#stat-month').textContent = activeEvents().filter(e => e.date?.startsWith(monthPrefix)).length;
+    $('#stat-month').textContent = activeEvents().filter(overlapsMonth).length;
     $('#brand-total').textContent = `${state.brands.length}개 브랜드`;
     $('#activity-total').textContent = `${state.runs.length}회 기록`;
   }
@@ -131,29 +175,56 @@
     const first = new Date(shownMonth.getFullYear(),shownMonth.getMonth(),1);
     const start = new Date(first); start.setDate(first.getDate() - first.getDay());
     const today = dateKey(getKoreaToday());
-    const visible = activeEvents().filter(e => e.date).sort(eventDateSort);
-    for (let i=0;i<42;i++) {
-      const day = new Date(start); day.setDate(start.getDate()+i);
-      const key = dateKey(day);
-      const cell = document.createElement('div');
-      cell.className = `calendar-day${day.getMonth() !== shownMonth.getMonth() ? ' outside' : ''}${key === today ? ' today' : ''}`;
-      cell.innerHTML = `<span class="day-number">${day.getDate()}</span>`;
-      const dayItems = visible.filter(e => e.date === key);
-      dayItems.slice(0,2).forEach(event => {
-        const item = document.createElement('button');
-        item.type='button'; item.className = `day-event${event.type === 'popup' ? ' popup' : ''}`;
-        item.setAttribute('aria-label',`${event.title} 상세 보기`);
-        const endTime=eventEndTime(event);
-        item.innerHTML = `<span class="day-event-title">${esc(event.title)}${Number(event.discount)>=50?'<span class="tiny-star">★</span>':''}</span>${endTime?`<small class="day-event-time">${esc(displayKoreanTime(endTime,'까지'))}</small>`:''}`;
-        item.addEventListener('click', e => { e.stopPropagation(); openEvent(event.id); });
-        cell.appendChild(item);
+    const visible = activeEvents().filter(e => eventPeriod(e)).sort(eventDateSort);
+    const periods = visible.map(event => ({event,...eventPeriod(event)}));
+    for (let week = 0; week < 6; week++) {
+      const days = Array.from({length:7}, (_, column) => {
+        const day = new Date(start);
+        day.setDate(start.getDate() + week * 7 + column);
+        return day;
       });
-      if (dayItems.length > 2) { const more = document.createElement('span'); more.className='more-events'; more.textContent=`+${dayItems.length-2}개 더`; cell.appendChild(more); }
-      cell.addEventListener('click', () => openEventForm(key));
-      grid.appendChild(cell);
+      const keys = days.map(dateKey);
+      const lanes = [];
+      const segments = [];
+      for (const period of periods) {
+        if (period.end < keys[0] || period.start > keys[6]) continue;
+        const first = keys.findIndex(key => key >= period.start);
+        const after = keys.findIndex(key => key > period.end);
+        const last = after < 0 ? 6 : after - 1;
+        let lane = lanes.findIndex(end => end < first);
+        if (lane < 0) lane = lanes.length;
+        lanes[lane] = last;
+        segments.push({...period,first,last,lane});
+      }
+      const row = document.createElement('div');
+      row.className = 'calendar-week';
+      row.style.setProperty('--event-lanes',lanes.length);
+      days.forEach((day,column) => {
+        const key = keys[column];
+        const cell = document.createElement('div');
+        cell.className = `calendar-day${day.getMonth() !== shownMonth.getMonth() ? ' outside' : ''}${key === today ? ' today' : ''}`;
+        cell.style.gridColumn = String(column + 1);
+        cell.innerHTML = `<span class="day-number">${day.getDate()}</span>`;
+        cell.addEventListener('click',() => openEventForm(key));
+        row.appendChild(cell);
+      });
+      for (const {event,end,first,last,lane} of segments) {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = `day-event${event.type === 'popup' ? ' popup' : ''}`;
+        item.style.gridColumn = `${first + 1} / ${last + 2}`;
+        item.style.setProperty('--event-lane',lane);
+        item.setAttribute('aria-label',`${event.title} · ${formatEventPeriod(event)} · 상세 보기`);
+        item.title = `${event.title} · ${formatEventPeriod(event)}`;
+        const time = end === keys[last] ? eventEndTime(event) : '';
+        item.innerHTML = `<span class="day-event-title">${esc(event.title)}${Number(event.discount)>=50?'<span class="tiny-star">★</span>':''}</span>${time?`<small class="day-event-time">${esc(displayKoreanTime(time,'까지'))}</small>`:''}`;
+        item.addEventListener('click',() => openEvent(event.id));
+        row.appendChild(item);
+      }
+      grid.appendChild(row);
     }
     const list = $('#calendar-list');
-    const monthEvents = visible.filter(e => e.date?.startsWith(`${shownMonth.getFullYear()}-${String(shownMonth.getMonth()+1).padStart(2,'0')}`));
+    const monthEvents = visible.filter(overlapsMonth);
     list.innerHTML = monthEvents.length ? monthEvents.map(e => listEventHTML(e)).join('') : emptyHTML('이번 달에는 등록된 행사가 없어요','확인한 행사나 직접 입력한 행사가 이곳에 보여요.','▦');
     $$('.list-event',list).forEach(el => el.addEventListener('click',()=>openEvent(el.dataset.id)));
     $('#calendar-grid').classList.toggle('hidden',calendarMode==='list');
@@ -162,52 +233,73 @@
     updateCounters();
   }
   function listEventHTML(event) {
-    const d=parseDate(event.date); const weekday=d?weekNames[d.getUTCDay()]:'?';
-    return `<div class="list-event" data-id="${esc(event.id)}"><div class="list-event-date${event.type==='popup'?' popup':''}"><strong>${d?d.getUTCDate():'?'}</strong><small>${weekday}요일</small></div><div class="list-event-main"><strong>${esc(event.title)} ${Number(event.discount)>=50?'<span class="legend-star">★</span>':''}</strong><small>${esc(brandName(event.brandId))} · ${event.type==='popup'?'팝업스토어':'일반 행사'}${eventEndTime(event)?` · ${esc(displayKoreanTime(eventEndTime(event),'까지'))}`:''}</small></div><span class="list-event-tag">${event.discount?`${esc(event.discount)}% 할인`:'행사'}${Number(event.couponDiscount)>0?` + ${esc(event.couponDiscount)}% 쿠폰`:''}</span></div>`;
+    const d=parseDate(eventPeriod(event)?.start); const weekday=d?weekNames[d.getUTCDay()]:'?';
+    return `<div class="list-event" data-id="${esc(event.id)}"><div class="list-event-date${event.type==='popup'?' popup':''}"><strong>${d?d.getUTCDate():'?'}</strong><small>${weekday}요일</small></div><div class="list-event-main"><strong>${esc(event.title)} ${Number(event.discount)>=50?'<span class="legend-star">★</span>':''}</strong><small>${esc(brandName(event.brandId))} · ${esc(formatEventPeriod(event))} · ${event.type==='popup'?'팝업스토어':'일반 행사'}${eventEndTime(event)?` · ${esc(displayKoreanTime(eventEndTime(event),'까지'))}`:''}</small></div><span class="list-event-tag">${event.discount?`${esc(event.discount)}% 할인`:'행사'}${Number(event.couponDiscount)>0?` + ${esc(event.couponDiscount)}% 쿠폰`:''}</span></div>`;
   }
   function emptyHTML(title, body, symbol='✳', action='') { return `<div class="empty-state"><div class="empty-state-icon">${symbol}</div><strong>${esc(title)}</strong><p>${esc(body)}</p>${action}</div>`; }
   function renderUpcoming() {
     const today = dateKey(getKoreaToday());
-    const events=activeEvents().filter(e=>e.date>=today).sort(eventDateSort).slice(0,4);
-    $('#upcoming-events').innerHTML=events.length?events.map(e=>{const d=parseDate(e.date);return `<button class="event-mini" data-id="${esc(e.id)}"><span class="event-date-box${e.type==='popup'?' popup':''}"><strong>${d.getUTCDate()}</strong><small>${monthNames[d.getUTCMonth()]}</small></span><span class="event-mini-copy"><strong>${esc(e.title)}</strong><small>${esc(brandName(e.brandId))} · ${e.type==='popup'?'팝업스토어':'일반 행사'}${eventEndTime(e)?` · ${esc(displayKoreanTime(eventEndTime(e),'까지'))}`:''}</small></span>${Number(e.discount)>=50?'<span class="mini-star">★</span>':''}</button>`}).join(''):emptyMini('아직 예정된 행사가 없어요','브랜드를 추가하거나 행사를 직접 등록해 보세요.','✳');
+    const events=activeEvents().filter(e=>(eventPeriod(e)?.end||'')>=today).sort(eventDateSort).slice(0,4);
+    $('#upcoming-events').innerHTML=events.length?events.map(e=>{const d=parseDate(eventPeriod(e).start);return `<button class="event-mini" data-id="${esc(e.id)}"><span class="event-date-box${e.type==='popup'?' popup':''}"><strong>${d.getUTCDate()}</strong><small>${monthNames[d.getUTCMonth()]}</small></span><span class="event-mini-copy"><strong>${esc(e.title)}</strong><small>${esc(brandName(e.brandId))} · ${e.type==='popup'?'팝업스토어':'일반 행사'}${eventEndTime(e)?` · ${esc(displayKoreanTime(eventEndTime(e),'까지'))}`:''}</small></span>${Number(e.discount)>=50?'<span class="mini-star">★</span>':''}</button>`}).join(''):emptyMini('아직 예정된 행사가 없어요','브랜드를 추가하거나 행사를 직접 등록해 보세요.','✳');
     $$('.event-mini').forEach(el=>el.addEventListener('click',()=>openEvent(el.dataset.id)));
     const pending=pendingEvents().sort(eventDateSort).slice(0,2);
     $('#pending-preview').innerHTML=pending.length?pending.map(e=>`<button class="pending-line" type="button" data-id="${esc(e.id)}"><span><strong>${esc(e.title)}</strong><small>${esc(brandName(e.brandId))} · ${fmtDate(e.date)}</small></span></button>`).join(''):emptyMini('확인할 행사 없음','불확실한 내용은 확인 목록에 모여요.','✓');
     $$('.pending-line').forEach(el=>el.addEventListener('click',()=>openEvent(el.dataset.id)));
   }
   function emptyMini(title,body,symbol) { return `<div class="empty-mini"><span class="mini-icon">${symbol}</span>${esc(title)}<br>${esc(body)}</div>`; }
-  function brandAvatarHTML(brand,index) {
-    const handle=String(brand.handle||'').toLowerCase();
-    const photo=(typeof brand.avatarPhoto === 'string' && /^data:image\/(?:jpeg|png|webp);base64,/i.test(brand.avatarPhoto))?brand.avatarPhoto:handle==='safarispot'?SAFARISPOT_PROFILE_PHOTO:PROFILE_PHOTOS[handle];
-    if(photo) return `<img class="brand-avatar profile-photo" src="${photo}" alt="${esc(brand.name)} 인스타그램 프로필 사진" loading="lazy">`;
-    return `<div class="brand-avatar ${colors[index%colors.length]}" title="${esc(brand.avatarPhotoError||'프로필 사진을 가져오지 못했어요.')}" aria-label="${esc(brand.name)} 프로필 사진을 불러오지 못함">${esc(brand.name.slice(0,1).toUpperCase())}</div>`;
+  function brandPhoto(brand) {
+    if (typeof brand.avatarPhoto === 'string' && /^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=]+$/i.test(brand.avatarPhoto)) return brand.avatarPhoto;
+    const handle = String(brand.handle || '').toLowerCase();
+    return handle === 'safarispot' ? SAFARISPOT_PROFILE_PHOTO : Object.hasOwn(PROFILE_PHOTOS,handle) ? PROFILE_PHOTOS[handle] : '';
   }
-  async function loadBrandPhoto(brand, notify=false) {
-    if (!brand || brand.avatarPhoto || PROFILE_PHOTOS[String(brand.handle||'').toLowerCase()]) return;
-    if (String(brand.handle||'').toLowerCase()==='safarispot') { brand.avatarPhoto=SAFARISPOT_PROFILE_PHOTO; persist(); renderBrands($('#brand-search')?.value||''); return; }
-    const last=Date.parse(brand.avatarPhotoAttemptedAt||'');
-    if (Number.isFinite(last) && Date.now()-last<10*60*1000) return;
-    brand.avatarPhotoAttemptedAt=new Date().toISOString();persist();
+  function brandAvatarHTML(brand,index) {
+    const photo = brandPhoto(brand);
+    if (photo) return `<img class="brand-avatar profile-photo" src="${photo}" alt="${esc(brand.name)} 인스타그램 프로필 사진" loading="lazy">`;
+    return `<div class="brand-avatar ${colors[index%colors.length]}" title="${esc(photosLoading.has(brand.id)?'프로필 사진 확인 중':brand.avatarPhotoError||'프로필 사진 없음')}">${esc(brand.name.slice(0,1).toUpperCase()||'◎')}</div>`;
+  }
+  async function loadBrandPhoto(brand, { retry = false, saveBrand = false } = {}) {
+    if (!remoteReady || !brand || brandPhoto(brand) || photosLoading.has(brand.id)) return;
+    if (!retry && (photoRetryAt.get(brand.id) || 0) > Date.now()) return;
+    photosLoading.add(brand.id);
+    renderBrands($('#brand-search')?.value||'');
     try {
-      const response=await fetch('/api/profile-photo',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({brandId:brand.id}),cache:'no-store'});
-      const payload=await response.json().catch(()=>({}));
-      if(!response.ok)throw new Error(payload.error||`사진을 가져오지 못했습니다 (${response.status}).`);
-      if(typeof payload.imageDataUrl!=='string'||!/^data:image\/(?:jpeg|png|webp);base64,/i.test(payload.imageDataUrl))throw new Error('사진 형식이 올바르지 않습니다.');
-      const current=state.brands.find(item=>item.id===brand.id);if(!current)return;current.avatarPhoto=payload.imageDataUrl;delete current.avatarPhotoError;persist();renderBrands($('#brand-search')?.value||'');
-      if(notify)logRun(`${current.name} 인스타그램 프로필 사진을 불러왔어요`,`@${current.handle} · 공개 프로필 사진을 브랜드 카드에 적용했습니다.`,'info');
+      if (saveBrand && !await flushRemoteSave()) throw new Error('브랜드를 서버에 저장하지 못했어요. 다시 시도해 주세요.');
+      const response = await fetch('/api/profile-photo',{
+        method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({brandId:brand.id}),cache:'no-store'
+      });
+      const payload = await response.json().catch(()=>({}));
+      if (!response.ok) throw new Error(payload.error || `사진을 가져오지 못했습니다 (${response.status}).`);
+      if (typeof payload.imageDataUrl !== 'string' || !/^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=]+$/i.test(payload.imageDataUrl)) throw new Error('사진 형식이 올바르지 않습니다.');
+      const current = state.brands.find(item=>item.id===brand.id && item.handle===brand.handle);
+      if (!current) return;
+      current.avatarPhoto = payload.imageDataUrl;
+      delete current.avatarPhotoError;
+      delete current.avatarPhotoAttemptedAt;
+      photoRetryAt.delete(brand.id);
+      persist();
     } catch (error) {
-      const current=state.brands.find(item=>item.id===brand.id);if(current){current.avatarPhotoError=String(error?.message||'사진을 가져오지 못했습니다.').slice(0,240);persist();renderBrands($('#brand-search')?.value||'');if(notify){logRun(`${current.name} 프로필 사진 확인이 필요해요`,`@${current.handle} · ${current.avatarPhotoError}`,'warning');toast('프로필 사진을 불러오지 못했어요. 계정 상태와 접근 권한을 확인하고 다시 시도할게요.');}}
+      const current = state.brands.find(item=>item.id===brand.id && item.handle===brand.handle);
+      if (!current) return;
+      const message = String(error?.message||'사진을 가져오지 못했습니다.').slice(0,240);
+      if (!current.avatarPhotoError || current.avatarPhotoError !== message) {
+        current.avatarPhotoError = message;
+        persist();
+      }
+      photoRetryAt.set(brand.id,Date.now()+10*60*1000);
+    } finally {
+      photosLoading.delete(brand.id);
+      renderBrands($('#brand-search')?.value||'');
     }
   }
   async function loadMissingBrandPhotos() {
-    for(const brand of [...state.brands]) if(!brand.avatarPhoto&&!PROFILE_PHOTOS[String(brand.handle||'').toLowerCase()]&&String(brand.handle||'').toLowerCase()!=='safarispot') await loadBrandPhoto(brand,false);
+    for (const brand of [...state.brands]) await loadBrandPhoto(brand);
   }
   function renderBrands(query='') {
     const q=query.trim().toLocaleLowerCase('ko');
     const brands=state.brands.filter(b=>!q||b.name.toLocaleLowerCase('ko').includes(q)||b.handle.toLocaleLowerCase('ko').includes(q));
-    $('#brand-list').innerHTML=brands.length?brands.map((b,i)=>`<article class="brand-card"><div class="brand-card-top">${brandAvatarHTML(b,i)}<div class="brand-card-name"><strong>${esc(b.name)}</strong><small>@${esc(b.handle)}</small></div><span class="brand-status" title="목록에 등록됨"></span></div><div class="brand-card-foot"><span>${b.avatarPhotoError?`프로필 사진을 못 불러왔어요 <button class="photo-retry" data-photo-retry="${esc(b.id)}" type="button">다시 시도</button>`:'자동 확인 대상'}</span><div><a href="https://www.instagram.com/${encodeURIComponent(b.handle)}/" target="_blank" rel="noopener noreferrer">계정 보기 ↗</a><button class="brand-remove" data-id="${esc(b.id)}" aria-label="${esc(b.name)} 삭제">×</button></div></div></article>`).join(''):emptyHTML(q?'검색 결과가 없어요':'아직 등록한 브랜드가 없어요',q?'다른 이름이나 계정명을 검색해 보세요.':'브랜드를 추가하고 공식 인스타그램 계정을 확인해 목록을 시작해 보세요.','◎',q?'':'<button class="button button-primary" data-action="add-brand">＋ 브랜드 추가</button>');
+    $('#brand-list').innerHTML=brands.length?brands.map((b,i)=>`<article class="brand-card"><div class="brand-card-top">${brandAvatarHTML(b,i)}<div class="brand-card-name"><strong>${esc(b.name)}</strong><small>@${esc(b.handle)}</small></div><span class="brand-status" title="목록에 등록됨"></span></div><div class="brand-card-foot"><span>${photosLoading.has(b.id)?'프로필 사진 확인 중':!brandPhoto(b)&&b.avatarPhotoError?`프로필 사진을 못 불러왔어요 <button class="photo-retry" data-photo-retry="${esc(b.id)}" type="button">다시 시도</button>`:'자동 확인 대상'}</span><div><a href="https://www.instagram.com/${encodeURIComponent(b.handle)}/" target="_blank" rel="noopener noreferrer">계정 보기 ↗</a><button class="brand-remove" data-id="${esc(b.id)}" aria-label="${esc(b.name)} 삭제">×</button></div></div></article>`).join(''):emptyHTML(q?'검색 결과가 없어요':'아직 등록한 브랜드가 없어요',q?'다른 이름이나 계정명을 검색해 보세요.':'브랜드를 추가하고 공식 인스타그램 계정을 확인해 목록을 시작해 보세요.','◎',q?'':'<button class="button button-primary" data-action="add-brand">＋ 브랜드 추가</button>');
     $$('.brand-remove').forEach(btn=>btn.addEventListener('click',()=>removeBrand(btn.dataset.id)));
-    $$('[data-photo-retry]').forEach(btn=>btn.addEventListener('click',()=>{const brand=state.brands.find(item=>item.id===btn.dataset.photoRetry);if(!brand)return;delete brand.avatarPhotoAttemptedAt;delete brand.avatarPhotoError;persist();renderBrands($('#brand-search')?.value||'');void loadBrandPhoto(brand,true);}));
+    $$('[data-photo-retry]').forEach(btn=>btn.addEventListener('click',()=>{const brand=state.brands.find(item=>item.id===btn.dataset.photoRetry);void loadBrandPhoto(brand,{retry:true,saveBrand:true});}));
     $('[data-action="add-brand"]')?.addEventListener('click',openBrandForm);
   }
   function renderReview() {
@@ -224,26 +316,52 @@
     const name=$('#brand-name'), handle=$('#brand-handle'), open=$('#open-instagram');
     const update=()=>{const n=name.value.trim(),h=handle.value.trim().replace(/^@/,'');$('#brand-preview-name').textContent=n||'계정 이름';$('#brand-preview-handle').textContent=h?`@${h}`:'@계정명';$('#brand-preview-avatar').textContent=n?n[0].toUpperCase():'◎';open.href=h?`https://www.instagram.com/${encodeURIComponent(h)}/`:'https://www.instagram.com/';};
     name.addEventListener('input',update);handle.addEventListener('input',update);
-    $('#brand-form').addEventListener('submit',e=>{e.preventDefault();const n=name.value.trim(),h=handle.value.trim().replace(/^@/,'');if(!n||!h)return;if(state.brands.some(b=>b.handle.toLowerCase()===h.toLowerCase())){toast('이미 추가된 계정이에요.');return;}const brand={id:id(),name:n,handle:h,addedAt:new Date().toISOString()};state.brands.unshift(brand);persist();logRun(`${n} 계정을 추적 목록에 추가했어요`,`@${h} · 이후 매일 오전 6시 정기 확인 대상에 포함됩니다.`,'info');closeModal();renderAll();toast(`${n}을(를) 추가했어요. 매일 오전 6시에 확인합니다.`);void loadBrandPhoto(brand,true);});
+    $('#brand-form').addEventListener('submit',e=>{e.preventDefault();const n=name.value.trim(),h=handle.value.trim().replace(/^@/,'');if(!n||!h)return;if(state.brands.some(b=>b.handle.toLowerCase()===h.toLowerCase())){toast('이미 추가된 계정이에요.');return;}const brand={id:id(),name:n,handle:h,addedAt:new Date().toISOString()};state.brands.unshift(brand);persist();logRun(`${n} 계정을 추적 목록에 추가했어요`,`@${h} · 이후 매일 오전 6시 정기 확인 대상에 포함됩니다.`,'info');closeModal();renderAll();toast(`${n}을(를) 추가했어요. 매일 오전 6시에 확인합니다.`);void loadBrandPhoto(brand,{saveBrand:true});});
   }
   function removeBrand(brandId) { const brand=state.brands.find(b=>b.id===brandId);if(!brand)return;if(!confirm(`${brand.name}을(를) 추적 목록에서 삭제할까요? 관련 행사 기록은 유지됩니다.`))return;state.brands=state.brands.filter(b=>b.id!==brandId);persist();logRun(`${brand.name} 계정을 목록에서 삭제했어요`,`@${brand.handle} · 기존 행사 기록은 유지됩니다.`,'info');renderAll();toast('브랜드를 삭제했어요.'); }
 
   function openEventForm(date='') {
     const brandOptions=state.brands.map(b=>`<option value="${esc(b.id)}">${esc(b.name)} (@${esc(b.handle)})</option>`).join('');
-    showModal(`<div class="modal-kicker">SAVE AN EVENT</div><h2 id="modal-title">행사 직접 추가</h2><p class="modal-subtitle">확인한 행사 정보를 입력하세요. 날짜가 불확실하면 확인 목록에 보관할 수 있어요.</p><form id="event-form"><div class="form-grid"><div class="form-field"><label for="event-title">행사 이름</label><input id="event-title" name="title" maxlength="80" placeholder="예: 겨울 팝업스토어" required></div><div class="form-field"><label for="event-brand">브랜드</label><select id="event-brand" name="brandId" ${state.brands.length?'required':''}><option value="">${state.brands.length?'브랜드 선택':'브랜드 미등록'}</option>${brandOptions}</select></div></div><div class="form-grid"><div class="form-field"><label for="event-date">행사 날짜</label><input id="event-date" name="date" type="date" value="${esc(date)}"></div><div class="form-field"><label for="event-type">행사 유형</label><select id="event-type" name="type"><option value="event">일반 행사</option><option value="popup">팝업스토어</option></select></div></div><div class="form-grid"><div class="form-field"><label for="event-discount">할인율 (%)</label><input id="event-discount" name="discount" type="number" min="0" max="100" placeholder="예: 50"></div><div class="form-field"><label for="event-link">원문 링크</label><input id="event-link" name="link" type="url" placeholder="https://www.instagram.com/..."></div></div><div class="form-field"><label for="event-image">근거 캡처 사진</label><input id="event-image" name="image" type="file" accept="image/*"><span class="form-hint">근거 사진은 로그인한 계정별 파일 저장소에 보관됩니다. 작은 이미지 파일을 권장해요.</span></div><div class="form-field"><label for="event-note">메모 / 확인할 내용</label><textarea id="event-note" name="note" maxlength="300" placeholder="기간이나 할인 조건 등"></textarea></div><label class="check-label"><input type="checkbox" name="uncertain"><span>정보 확인이 필요해요. 확인 목록에 먼저 저장합니다.</span></label><div class="modal-actions"><button type="button" class="button button-soft" data-modal-cancel>취소</button><button type="submit" class="button button-primary">행사 저장</button></div></form>`);
+    showModal(`<div class="modal-kicker">SAVE AN EVENT</div><h2 id="modal-title">행사 직접 추가</h2><p class="modal-subtitle">확인한 행사 정보를 입력하세요. 날짜가 불확실하면 확인 목록에 보관할 수 있어요.</p><form id="event-form"><div class="form-grid"><div class="form-field"><label for="event-title">행사 이름</label><input id="event-title" name="title" maxlength="80" placeholder="예: 겨울 팝업스토어" required></div><div class="form-field"><label for="event-brand">브랜드</label><select id="event-brand" name="brandId" ${state.brands.length?'required':''}><option value="">${state.brands.length?'브랜드 선택':'브랜드 미등록'}</option>${brandOptions}</select></div></div><div class="form-grid"><div class="form-field"><label for="event-date">시작일</label><input id="event-date" name="date" type="date" value="${esc(date)}"></div><div class="form-field"><label for="event-type">행사 유형</label><select id="event-type" name="type"><option value="event">일반 행사</option><option value="popup">팝업스토어</option></select></div></div><div class="form-grid"><div class="form-field"><label for="event-discount">할인율 (%)</label><input id="event-discount" name="discount" type="number" min="0" max="100" placeholder="예: 50"></div><div class="form-field"><label for="event-link">원문 링크</label><input id="event-link" name="link" type="url" placeholder="https://www.instagram.com/..."></div></div><div class="form-field"><label for="event-image">근거 캡처 사진</label><input id="event-image" name="image" type="file" accept="image/*"><span class="form-hint">근거 사진은 로그인한 계정별 파일 저장소에 보관됩니다. 작은 이미지 파일을 권장해요.</span></div><div class="form-field"><label for="event-note">메모 / 확인할 내용</label><textarea id="event-note" name="note" maxlength="300" placeholder="기간이나 할인 조건 등"></textarea></div><label class="check-label"><input type="checkbox" name="uncertain"><span>정보 확인이 필요해요. 확인 목록에 먼저 저장합니다.</span></label><div class="modal-actions"><button type="button" class="button button-soft" data-modal-cancel>취소</button><button type="submit" class="button button-primary">행사 저장</button></div></form>`);
+    const dateField = $('#event-date');
+    const endField = document.createElement('div');
+    endField.className = 'form-field';
+    endField.innerHTML = '<label for="event-end-date">종료일 (선택)</label><input id="event-end-date" name="endDate" type="date">';
+    dateField.closest('.form-field').after(endField);
     const timingAndCoupon=document.createElement('div');timingAndCoupon.className='form-grid';timingAndCoupon.innerHTML='<div class="form-field"><label for="event-end-time">종료 시각 (한국 시간)</label><input id="event-end-time" name="endTime" type="time"></div><div class="form-field"><label for="event-coupon">쿠폰 할인율 (%)</label><input id="event-coupon" name="couponDiscount" type="number" min="0" max="100" placeholder="예: 10"></div>';$('#event-form').querySelectorAll('.form-grid')[2].after(timingAndCoupon);
-    $('#event-form').addEventListener('submit', async e=>{e.preventDefault();const f=e.currentTarget,fd=new FormData(f);const title=String(fd.get('title')||'').trim();let brandId=String(fd.get('brandId')||'');const date=String(fd.get('date')||'');const uncertain=fd.get('uncertain')==='on';if(!title)return;if(!state.brands.length){brandId='';}else if(!brandId){toast('브랜드를 선택해 주세요.');return;}if(!date&&!uncertain){toast('날짜를 입력하거나 확인이 필요하다고 표시해 주세요.');return;}if(!date&&!uncertain){return;}
+    $('#event-form').addEventListener('submit', async e=>{e.preventDefault();const f=e.currentTarget,fd=new FormData(f);const title=String(fd.get('title')||'').trim();let brandId=String(fd.get('brandId')||'');const date=String(fd.get('date')||'');const endDate=String(fd.get('endDate')||'');if(endDate&&(!date||endDate<date)){toast('종료일은 시작일과 같거나 이후여야 해요.');return;}const uncertain=fd.get('uncertain')==='on';if(!title)return;if(!state.brands.length){brandId='';}else if(!brandId){toast('브랜드를 선택해 주세요.');return;}if(!date&&!uncertain){toast('날짜를 입력하거나 확인이 필요하다고 표시해 주세요.');return;}if(!date&&!uncertain){return;}
       const link=String(fd.get('link')||'').trim();if(link&&!/^https?:\/\//i.test(link)){toast('원문 링크는 http 또는 https 주소로 입력해 주세요.');return;}
       const file=$('#event-image').files[0];let image='';if(file){if(file.size>1200000){toast('사진이 너무 커요. 1.2MB 이하 이미지를 선택해 주세요.');return;}try{image=await readDataURL(file);}catch{toast('사진을 불러오지 못했어요.');return;}}
-      const event={id:id(),title,brandId,date,endTime:String(fd.get('endTime')||''),couponDiscount:Number(fd.get('couponDiscount')||0),type:String(fd.get('type')||'event'),discount:Number(fd.get('discount')||0),link,image,note:String(fd.get('note')||'').trim(),status:uncertain?'pending':'confirmed',createdAt:new Date().toISOString()};state.events.push(event);persist();logRun(uncertain?'확인할 행사 정보를 저장했어요':`${title} 행사를 캘린더에 추가했어요`,`${brandId?brandName(brandId):'브랜드 미지정'} · ${date?fmtDate(date):'날짜 미정'} · 사용자가 직접 입력한 정보입니다.`,'info');closeModal();renderAll();toast(uncertain?'확인 목록에 저장했어요.':'캘린더에 행사를 추가했어요.');});
+      const event={id:id(),title,brandId,date,endDate,endTime:String(fd.get('endTime')||''),couponDiscount:Number(fd.get('couponDiscount')||0),type:String(fd.get('type')||'event'),discount:Number(fd.get('discount')||0),link,image,note:String(fd.get('note')||'').trim(),status:uncertain?'pending':'confirmed',createdAt:new Date().toISOString()};state.events.push(event);persist();logRun(uncertain?'확인할 행사 정보를 저장했어요':`${title} 행사를 캘린더에 추가했어요`,`${brandId?brandName(brandId):'브랜드 미지정'} · ${date?fmtDate(date):'날짜 미정'} · 사용자가 직접 입력한 정보입니다.`,'info');closeModal();renderAll();toast(uncertain?'확인 목록에 저장했어요.':'캘린더에 행사를 추가했어요.');});
   }
   function readDataURL(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;reader.readAsDataURL(file);});}
   function approveEvent(eventId,dateValue) {const e=state.events.find(item=>item.id===eventId);if(!e)return;if(!dateValue){toast('캘린더에 등록하려면 날짜를 확인해 주세요.');return;}e.date=dateValue;e.status='confirmed';e.reviewedAt=new Date().toISOString();persist();logRun(`${e.title} 행사를 확인하고 캘린더에 추가했어요`,`${brandName(e.brandId)} · ${fmtDate(e.date)} · 사용자가 날짜를 확인했습니다.`,'success');renderAll();toast('확인한 행사를 캘린더에 추가했어요.');}
   function removeEvent(eventId){const e=state.events.find(item=>item.id===eventId);if(!e)return;if(!confirm(`“${e.title}” 행사를 삭제할까요?`))return;state.events=state.events.filter(item=>item.id!==eventId);persist();logRun(`${e.title} 행사를 삭제했어요`,`${brandName(e.brandId)} · 캘린더에서 제거했습니다.`,'info');closeModal();renderAll();toast('행사를 삭제했어요.');}
-  function openEvent(eventId) {const e=state.events.find(item=>item.id===eventId);if(!e)return;const brand=state.brands.find(b=>b.id===e.brandId);const date=e.date?fmtDate(e.date,{weekday:true}):'날짜 미정';const source=e.link&&/^https?:\/\//i.test(e.link)?`<a class="button button-soft" href="${esc(e.link)}" target="_blank" rel="noopener noreferrer">원문 보기 ↗</a>`:'';
+  function openEvent(eventId) {const e=state.events.find(item=>item.id===eventId);if(!e)return;const brand=state.brands.find(b=>b.id===e.brandId);const date=formatEventPeriod(e);const source=e.link&&/^https?:\/\//i.test(e.link)?`<a class="button button-soft" href="${esc(e.link)}" target="_blank" rel="noopener noreferrer">원문 보기 ↗</a>`:'';
     const endTime=eventEndTime(e);
-    showModal(`<div class="modal-kicker">EVENT DETAILS</div><h2 id="modal-title">${esc(e.title)} ${Number(e.discount)>=50?'<span class="legend-star">★</span>':''}</h2><p class="modal-subtitle">${esc(brand?.name||'브랜드 미지정')} · ${e.status==='pending'?'확인 대기 중':'캘린더에 등록됨'}</p><div class="detail-meta"><div><span>행사 날짜</span><strong>${esc(date)}</strong></div><div><span>행사 유형</span><strong>${e.type==='popup'?'팝업스토어':'일반 행사'}</strong></div><div><span>할인 혜택</span><strong>${e.discount?`${esc(e.discount)}% 할인${Number(e.discount)>=50?' · 높은 할인':''}`:'정보 없음'}${Number(e.couponDiscount)>0?` + ${esc(e.couponDiscount)}% 쿠폰`:''}</strong></div><div><span>종료 시각</span><strong>${endTime?esc(displayKoreanTime(endTime,'까지')):'원문에 없음'}</strong></div></div>${e.note?`<div class="modal-note"><span>메모</span><span>${esc(e.note)}</span></div>`:''}${e.image?`<div class="form-field"><label>근거 캡처</label><img class="evidence-preview" src="${esc(e.image)}" alt="행사 근거 캡처"></div>`:'<div class="empty-mini">저장된 근거 사진이 없어요.</div>'}<div class="modal-actions">${source}<button type="button" class="button button-soft" id="event-delete">삭제</button>${e.status==='pending'?'<button type="button" class="button button-primary" id="event-approve">확인 후 등록</button>':''}</div>`);
+    showModal(`<div class="modal-kicker">EVENT DETAILS</div><h2 id="modal-title">${esc(e.title)} ${Number(e.discount)>=50?'<span class="legend-star">★</span>':''}</h2><p class="modal-subtitle">${esc(brand?.name||'브랜드 미지정')} · ${e.status==='pending'?'확인 대기 중':'캘린더에 등록됨'}</p><div class="detail-meta"><div><span>행사 기간</span><strong>${esc(date)}</strong></div><div><span>행사 유형</span><strong>${e.type==='popup'?'팝업스토어':'일반 행사'}</strong></div><div><span>할인 혜택</span><strong>${e.discount?`${esc(e.discount)}% 할인${Number(e.discount)>=50?' · 높은 할인':''}`:'정보 없음'}${Number(e.couponDiscount)>0?` + ${esc(e.couponDiscount)}% 쿠폰`:''}</strong></div><div><span>종료 시각</span><strong>${endTime?esc(displayKoreanTime(endTime,'까지')):'원문에 없음'}</strong></div></div>${e.note?`<div class="modal-note"><span>메모</span><span>${esc(e.note)}</span></div>`:''}${e.image?`<div class="form-field"><label>근거 캡처</label><img class="evidence-preview" src="${esc(e.image)}" alt="행사 근거 캡처"></div>`:'<div class="empty-mini">저장된 근거 사진이 없어요.</div>'}<div class="modal-actions">${source}<button type="button" class="button button-soft" id="event-edit-period">기간 수정</button><button type="button" class="button button-soft" id="event-delete">삭제</button>${e.status==='pending'?'<button type="button" class="button button-primary" id="event-approve">확인 후 등록</button>':''}</div>`);
+    $('#event-edit-period').addEventListener('click',()=>openPeriodForm(e));
     $('#event-delete').addEventListener('click',()=>removeEvent(e.id));$('#event-approve')?.addEventListener('click',()=>{if(!e.date){closeModal();const card=$(`.review-card[data-id="${CSS.escape(e.id)}"]`);if(card){card.scrollIntoView({behavior:'smooth',block:'center'});card.querySelector('input').focus();}else{goView('review');}toast('확인 목록에서 날짜를 입력해 주세요.');return;}approveEvent(e.id,e.date);closeModal();});
+  }
+
+  function openPeriodForm(event) {
+    const period = eventPeriod(event);
+    showModal(`<h2 id="modal-title">행사 기간 수정</h2><p class="modal-subtitle">${esc(event.title)}</p><form id="period-form"><div class="form-grid"><div class="form-field"><label for="period-start">시작일</label><input id="period-start" name="start" type="date" value="${esc(period?.start||'')}" required></div><div class="form-field"><label for="period-end">종료일 (선택)</label><input id="period-end" name="end" type="date" value="${esc(period?.end!==period?.start?period?.end||'':'')}"></div></div><div class="modal-actions"><button type="button" class="button button-soft" data-modal-cancel>취소</button><button type="submit" class="button button-primary">저장</button></div></form>`);
+    $('#period-form').addEventListener('submit',e=>{
+      e.preventDefault();
+      const fields = new FormData(e.currentTarget);
+      const start = String(fields.get('start')||''), end = String(fields.get('end')||'');
+      if (!validDay(start) || (end && (!validDay(end) || end < start))) {
+        toast('종료일은 시작일과 같거나 이후여야 해요.');
+        return;
+      }
+      event.date = start;
+      event.endDate = end || start;
+      persist();
+      renderAll();
+      openEvent(event.id);
+      toast('행사 기간을 저장했어요.');
+    });
   }
 
   function goView(name) { $$('.nav-item[data-view]').forEach(n=>n.classList.toggle('active',n.dataset.view===name)); $$('.view-panel').forEach(v=>v.classList.toggle('active',v.id===`view-${name}`)); $('#breadcrumb-current').textContent=({calendar:'캘린더',brands:'추적 브랜드',review:'확인이 필요한 행사',activity:'실행 이력',settings:'설정'})[name]||'캘린더';$('#sidebar').classList.remove('mobile-open');window.scrollTo({top:0,behavior:'smooth'}); }

@@ -175,12 +175,30 @@ async function readData(env, userId) {
     dismissedNotice: Boolean(data.dismissedNotice),
   };
 }
+function validDay(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return false;
+  const d = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(+d) && d.toISOString().slice(0,10) === value;
+}
+function eventPeriod(event) {
+  if (!validDay(event.date)) return null;
+  if (validDay(event.endDate) && event.endDate >= event.date) return { start:event.date, end:event.endDate };
+  if (event.endDate === event.date) return { start:event.date, end:event.date };
+  const match = String(event.note || '').match(/(\d{4}-\d{2}-\d{2})(?:[ T]\d{2}:\d{2})?\s*(?:~|～|–|—|부터)\s*(\d{4}-\d{2}-\d{2})(?!\d)/);
+  if (match && validDay(match[1]) && validDay(match[2]) && match[1] <= match[2] && (event.date === match[1] || event.date === match[2])) {
+    return { start:match[1], end:match[2] };
+  }
+  return { start:event.date, end:event.date };
+}
 function publicFeedEvent(event, brandsById) {
-  if (!event || event.status !== "confirmed" || !/^\d{4}-\d{2}-\d{2}$/.test(String(event.date || ""))) return null;
+  if (!event || event.status !== "confirmed") return null;
+  const period = eventPeriod(event);
+  if (!period) return null;
   const sourceUrl = isHttpUrl(event.link) ? event.link : "";
   return {
     title: String(event.title || "").slice(0, 160),
-    date: String(event.date),
+    date: period.start,
+    endDate: period.end,
     endTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(event.endTime || "")) ? event.endTime : "",
     type: event.type === "popup" ? "popup" : "event",
     discount: Number.isFinite(Number(event.discount)) ? Number(event.discount) : 0,
@@ -330,7 +348,7 @@ const tools = [
   { name: "list_tracked_brands", description: "Read the user's approved brand accounts. Use these accounts as the complete set for each scheduled daily check.", inputSchema: { type: "object", properties: {}, additionalProperties: false } },
   { name: "get_recent_brand_posts", description: "Read the latest public posts for one tracked brand using Meta Business Discovery. Only Business or Creator accounts are supported. Stories and personal accounts are not available. Report inaccessible accounts instead of guessing.", inputSchema: { type: "object", properties: { brandId: { type: "string" } }, required: ["brandId"], additionalProperties: false } },
   { name: "list_calendar_events", description: "Read confirmed and review-pending events currently stored in the calendar.", inputSchema: { type: "object", properties: {}, additionalProperties: false } },
-  { name: "record_event", description: "Save an event found in a source. Record exact endTime (24-hour HH:MM) and couponDiscount when the source states them. Use status pending if date or terms are uncertain. Include a direct source URL and screenshot evidence when available; never invent missing details.", inputSchema: { type: "object", properties: { title: { type: "string" }, brandId: { type: "string" }, date: { type: "string", description: "YYYY-MM-DD, or empty when unknown" }, endTime: { type: "string", pattern: "^(?:[01]\\d|2[0-3]):[0-5]\\d$", description: "End time in Korea local time, 24-hour HH:MM" }, couponDiscount: { type: "number", minimum: 0, maximum: 100 }, type: { type: "string", enum: ["popup", "event"] }, discount: { type: "number", minimum: 0, maximum: 100 }, sourceUrl: { type: "string" }, note: { type: "string" }, evidenceBase64: { type: "string", description: "Optional image data URL for a screenshot of the source" }, status: { type: "string", enum: ["confirmed", "pending"] } }, required: ["title", "brandId", "type", "sourceUrl", "status"], additionalProperties: false } },
+  { name: "record_event", description: "Save an event found in a source. Use date for the first day and endDate for the last day of a confirmed period. Record exact endTime (24-hour HH:MM) and couponDiscount when the source states them. Use status pending if date or terms are uncertain. Include a direct source URL and screenshot evidence when available; never invent missing details.", inputSchema: { type: "object", properties: { title: { type: "string" }, brandId: { type: "string" }, date: { type: "string", description: "Start date (YYYY-MM-DD), or empty when unknown" }, endDate: { type: "string", description: "Inclusive last day (YYYY-MM-DD), only when explicitly known" }, endTime: { type: "string", pattern: "^(?:[01]\\d|2[0-3]):[0-5]\\d$", description: "End time in Korea local time, 24-hour HH:MM" }, couponDiscount: { type: "number", minimum: 0, maximum: 100 }, type: { type: "string", enum: ["popup", "event"] }, discount: { type: "number", minimum: 0, maximum: 100 }, sourceUrl: { type: "string" }, note: { type: "string" }, evidenceBase64: { type: "string", description: "Optional image data URL for a screenshot of the source" }, status: { type: "string", enum: ["confirmed", "pending"] } }, required: ["title", "brandId", "type", "sourceUrl", "status"], additionalProperties: false } },
   { name: "record_check_run", description: "Record the scheduled or requested brand check, including inaccessible or unverified information. Include every brandId you attempted in brandsChecked; that clears its pending first/manual check request. Do not record success if a source could not be read.", inputSchema: { type: "object", properties: { status: { type: "string", enum: ["success", "partial", "blocked", "failed"] }, detail: { type: "string" }, brandsChecked: { type: "array", items: { type: "string" } }, inaccessible: { type: "array", items: { type: "string" } } }, required: ["status", "detail"], additionalProperties: false } },
 ];
 function toolResult(value, isError = false) {
@@ -347,13 +365,16 @@ async function callTool(name, args, env, userId) {
     if (!title || !brand || !isHttpUrl(args.sourceUrl)) return toolResult({ error: "행사명, 등록된 브랜드, 유효한 출처 링크가 필요합니다." }, true);
     const duplicate = data.events.find(item => item.link === args.sourceUrl);
     if (duplicate) return toolResult({ saved: false, duplicate: true, event: duplicate, message: "같은 원문 링크의 행사가 이미 등록되어 있습니다." });
-    const eventDate = /^\d{4}-\d{2}-\d{2}$/.test(args.date || "") ? args.date : "";
+    const eventDate = validDay(args.date) ? args.date : "";
+    if (args.endDate && (!eventDate || !validDay(args.endDate) || args.endDate < eventDate)) {
+      return toolResult({ error: "종료일은 시작일과 같거나 그 이후의 유효한 날짜여야 합니다." }, true);
+    }
     const rawDiscount = Number(args.discount);
     const discount = Number.isFinite(rawDiscount) ? Math.max(0, Math.min(100, rawDiscount)) : 0;
     const endTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(String(args.endTime || "")) ? args.endTime : "";
     const rawCoupon = Number(args.couponDiscount);
     const couponDiscount = Number.isFinite(rawCoupon) ? Math.max(0, Math.min(100, rawCoupon)) : 0;
-    const event = { id: crypto.randomUUID(), title: title.slice(0, 160), brandId: brand.id, date: eventDate, endTime, couponDiscount, type: args.type === "popup" ? "popup" : "event", discount, link: args.sourceUrl, image: typeof args.evidenceBase64 === "string" ? args.evidenceBase64 : "", note: String(args.note || "").slice(0, 1000), status: args.status === "pending" || !eventDate ? "pending" : "confirmed", createdAt: new Date().toISOString() };
+    const event = { id: crypto.randomUUID(), title: title.slice(0, 160), brandId: brand.id, date: eventDate, endDate: args.endDate || "", endTime, couponDiscount, type: args.type === "popup" ? "popup" : "event", discount, link: args.sourceUrl, image: typeof args.evidenceBase64 === "string" ? args.evidenceBase64 : "", note: String(args.note || "").slice(0, 1000), status: args.status === "pending" || !eventDate ? "pending" : "confirmed", createdAt: new Date().toISOString() };
     data.events.push(event);
     const saved = await writeData(env, userId, data);
     return toolResult({ saved: true, event: saved.events.find(item => item.id === event.id), message: event.status === "pending" ? "확인 대기 목록에 저장했습니다." : "캘린더에 저장했습니다." });

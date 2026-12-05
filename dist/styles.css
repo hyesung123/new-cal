@@ -9,3 +9,22 @@
 .brand-avatar.profile-photo{display:block;object-fit:cover;border-radius:50%;background:#fff}
 
 .day-event{width:100%;min-width:0;max-width:100%;border:0!important;white-space:normal;overflow-wrap:anywhere;word-break:keep-all;text-overflow:clip;text-align:left;line-height:1.35;padding:4px 5px}.day-event-title{display:block;max-height:2.7em;overflow:hidden;white-space:normal;overflow-wrap:anywhere;word-break:keep-all}.day-event-time{display:block;margin-top:2px;font-size:7px;font-weight:500;line-height:1.25;opacity:.82}.photo-retry{border:0;background:transparent;padding:0 0 0 4px;color:#6758d2;font-size:9px;font-weight:700;text-decoration:underline;cursor:pointer}
+
+.calendar-grid{display:block}
+.calendar-week{
+  display:grid;
+  grid-template-columns:repeat(7,minmax(0,1fr));
+  grid-template-rows:minmax(max(67px,calc(32px + var(--event-lanes,0) * 29px)),auto);
+}
+.calendar-week .calendar-day{grid-row:1}
+.calendar-week:not(:last-child) .calendar-day{border-bottom:1px solid #f0f1f5}
+.calendar-week .day-event{
+  grid-row:1;align-self:start;z-index:1;width:auto;min-width:0;margin:calc(28px + var(--event-lane,0) * 29px) 3px 0;
+  height:26px;display:flex;align-items:center;justify-content:space-between;gap:4px;
+}
+.calendar-week .day-event-title{min-width:0;white-space:nowrap;text-overflow:ellipsis}
+.calendar-week .day-event-time{flex:none;margin:0}
+@media(max-width:600px){
+  .calendar-week .day-event{margin-inline:2px}
+  .calendar-week .day-event-time{display:none}
+}
